@@ -1,4 +1,5 @@
 name: Build APK
+run-name: Build APK #${{ github.run_number }}
 
 on:
   push:
@@ -9,28 +10,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
-      - name: Find the project (unzip it if it was uploaded as a zip)
+      - name: Find the project (unzip the newest zip if it was uploaded as a zip)
         run: |
           if [ -f settings.gradle ]; then
             echo "PROJECT_DIR=$PWD" >> "$GITHUB_ENV"
           else
-            ZIP=$(ls *.zip | head -n 1)
+            ZIP=$(git log --diff-filter=AM --name-only --format= -- '*.zip' | while IFS= read -r f; do [ -f "$f" ] && { echo "$f"; break; }; done)
+            if [ -z "$ZIP" ]; then ZIP=$(ls *.zip | head -n 1); fi
+            echo "Building from: $ZIP"
+            rm -rf unpacked
             unzip -q -o "$ZIP" -d unpacked
             SETTINGS=$(find unpacked -name settings.gradle | head -n 1)
             echo "PROJECT_DIR=$PWD/$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
           fi
+
+      - name: Work out the version number
+        run: |
+          BASE=$(grep -E '^appVersion=' "$PROJECT_DIR/gradle.properties" | cut -d= -f2 | tr -d '\r ')
+          echo "VERSION=${BASE:-1.0}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Build the APK
+      - name: Build the APK (version ${{ env.VERSION }})
         working-directory: ${{ env.PROJECT_DIR }}
         run: bash ./gradlew assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v6
         with:
-          name: PT-Planner-APK
+          name: PT-Planner-v${{ env.VERSION }}
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
