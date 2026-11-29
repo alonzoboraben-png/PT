@@ -1,0 +1,36 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Find the project (unzip it if it was uploaded as a zip)
+        run: |
+          if [ -f settings.gradle ]; then
+            echo "PROJECT_DIR=$PWD" >> "$GITHUB_ENV"
+          else
+            ZIP=$(ls *.zip | head -n 1)
+            unzip -q -o "$ZIP" -d unpacked
+            SETTINGS=$(find unpacked -name settings.gradle | head -n 1)
+            echo "PROJECT_DIR=$PWD/$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build the APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: bash ./gradlew assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: PT-Planner-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
